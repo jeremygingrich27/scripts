@@ -1,5 +1,10 @@
 # phonon_downhill: pseudocode (top-level loop)
 
+> 2026-10-18: jobs cannot submit jobs on LS6. Per round: one BRANCH job per direction runs steps 6 -> 1 -> 2
+> (scan, relax of its minimum, findsym, phonon setup); the phonon displacements (3) are their own job; steps 4-5 run
+> at the end of the phonon job. `downhill.sh advance` on a login node submits whatever is ready.
+> PINNED (Jeremy): extend mode selection from the lowest multiplet to ALL unstable multiplets.
+
 Goal: starting from a relaxed t-CuO phase, follow unstable phonons downhill until a structure has no
 unstable phonons. Each step below is meant to be one small script; the wrapper only calls them in order.
 
@@ -15,7 +20,9 @@ unstable phonons. Each step below is meant to be one small script; the wrapper o
 WHILE true:
 
   1. RELAX  (skip in round 0: the start structure is already relaxed)
-     settings (decided 2026-10-16): ISIF = 3, a and b clamped (LATTICE_CONSTRAINTS), only c + ions free;
+     (2026-10-23, Jeremy, replaces "c + ions free"): atoms FIXED (Selective dynamics F F F), only c relaxes;
+       atoms move only along phonon patterns, in the scans. EDIFFG = 1E-5 (energy; no force criterion)
+     settings (decided 2026-10-16): ISIF = 3, a and b clamped (LATTICE_CONSTRAINTS);
                                     ISYM = 2 (symmetrise to the group VASP finds in the displaced cell)
        a,b clamped at the START cell's own values (decided 2026-10-16), carried unchanged through every round
          (compressed 8.9439 A, elongated 7.9241 A supercell); so round 0 needs no relax

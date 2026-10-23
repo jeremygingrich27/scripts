@@ -3,6 +3,10 @@
 Downhill structure search for t-CuO by following unstable phonons:
 relax -> findsym -> phonons -> unstable modes -> scan each direction to its minimum -> relax the minimum -> ...
 until a structure has no unstable mode (STABLE) or a branch is stopped (STOPPED, with the reason).
+Jobs per round (decided 2026-10-18): one **branch job** per direction (scan -> minimum -> relax -> findsym ->
+phonon setup), then one **phonon job** (the displacements). Run `advance` when phonons finish (it submits the
+branch jobs) and when branch jobs finish (it submits the phonon jobs).
+
 **TACC does not allow `sbatch` from compute nodes**, so jobs never submit. A job does its VASP runs and the cheap
 work that follows (phonon analysis, findsym, phonopy setup, new scan / round folders), then stops. The tree moves
 on when `downhill.sh advance` is run on a login node (decided 2026-10-18: when Jeremy checks). Design and every
@@ -60,9 +64,10 @@ CHGCARs are moved to `$SCRATCH/phonon_downhill/<job id>/<run path>/` (`CHGCAR.lo
 | `downhill.sh` | driver: init / next / advance / status; decides the next step of a round; submits only on a login node |
 | `downhill.conf` | every setting, marked (J) Jeremy's decision or (C) Claude's default |
 | `job_common.sh` | shared job functions: run VASP, move CHGCAR, walltime check, stop a branch |
-| `job_relax.sh` | relax rounds until one converges in its first ionic step; STOPCAR before the walltime |
-| `job_phonons.sh` | runs the phonopy displacements |
-| `job_scan.sh` | one direction: steps u until the minimum is bracketed, check point, seeds the next round |
+| `job_branch.sh` | one direction in one job (24 h): steps u until the minimum is bracketed, check point, makes the next round, relaxes it, findsym + phonon setup |
+| `relax_loop.sh` | the relax rounds (until one converges in its first ionic step; STOPCAR before the walltime), sourced by job_branch.sh / job_relax.sh |
+| `job_relax.sh` | finishes a relax on its own when a branch job ran out of walltime |
+| `job_phonons.sh` | runs the phonopy displacements (its own job, sized to the count) |
 | `make_incars.py` | INCAR.sp / INCAR.relax from the disp-run INCAR (relax tags listed in it) |
 | `setup_phonons.sh` | phonopy-init displacements (DIM 1 1 1, MAGMOM) + one VASP dir each |
 | `analyse_phonons.sh` | FORCE_SETS, traditional FORCE_CONSTANTS, crystal-utilities labels, soft modes, directions |
@@ -70,6 +75,7 @@ CHGCARs are moved to `$SCRATCH/phonon_downhill/<job id>/<run path>/` (`CHGCAR.lo
 | `find_directions.py` | inequivalent directions in the multiplet from the magnetic group's action |
 | `make_scan_point.py` | POSCAR(u) = start + u * pattern |
 | `scan_status.py` | next scan action: NEXT / CHECK / MIN / NOMIN / HALT; writes scan.dat |
+| `freeze_atoms.py` | fix every atom in a relax POSCAR (Selective dynamics F F F): the relax moves only c |
 | `relax_check.py` | judge a relax round: CONVERGED / CONTINUE / HALT (a,b clamp) |
 | `check_moments.py` | AFII signs and size from the LDAUPRINT occupation matrices |
 | `symmetry_step.py` | findsym with moments along c -> .cif + GROUP |

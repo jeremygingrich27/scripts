@@ -21,10 +21,11 @@ RELAX = dict(SP)
 RELAX.update({
     "SYSTEM": "phonon_downhill relax",
     "IBRION": "1",                  # (J) quasi-Newton
-    "ISIF": "3",                    # (J) cell + ions ...
+    "ISIF": "3",                    # (J) cell ...
     "LATTICE_CONSTRAINTS": ".FALSE. .FALSE. .TRUE.",   # (J) ... with a, b fixed (VASP >= 6.4.3)
+                                    # (J 2026-10-23) atoms fixed by Selective dynamics (freeze_atoms.py): only c relaxes
     "ISYM": "2",                    # (J) symmetrise to the group found in the cell
-    "EDIFFG": "-5E-4",              # (J) eV/A force criterion
+    "EDIFFG": "1E-5",               # (J 2026-10-23) eV energy criterion (atoms frozen, so no force criterion)
     "NSW": "60",                    # (J) ionic steps per round
 })
 

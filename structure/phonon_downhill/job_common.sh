@@ -1,4 +1,4 @@
-# Shared by job_relax.sh, job_phonons.sh, job_scan.sh.  Sourced, not run.
+# Shared by job_branch.sh, job_relax.sh, job_phonons.sh (and relax_loop.sh).  Sourced, not run.
 # Needs in the environment (downhill.sh passes them with sbatch --export):
 #   DH        this scripts folder
 #   NODE      the round_N (or scan) folder the job works on

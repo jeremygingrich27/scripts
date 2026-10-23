@@ -106,7 +106,7 @@ cmd_next() {
         echo "unstable after $MAX_ROUNDS rounds (max rounds)" > "$node/STOPPED"; return
     fi
 
-    # 5 + 6. one scan per inequivalent direction (each scan seeds its own next round)
+    # 5 + 6. one branch job per inequivalent direction: scan -> minimum -> relax (job_branch.sh)
     for p in "$node"/phonons/directions/*.npy; do
         local name; name=$(basename "$p" .npy)
         local scan=$node/scan_$name
@@ -115,7 +115,7 @@ cmd_next() {
         mkdir -p "$scan"
         [[ -f $scan/pattern.npy ]] || cp "$p" "$scan/pattern.npy"
         [[ -f $scan/start.POSCAR ]] || cp "$node/phonons/POSCAR" "$scan/start.POSCAR"
-        submit job_scan.sh "$scan" $(( SCAN_POINTS_PER_JOB * SP_MINUTES + 30 )) scan
+        submit job_branch.sh "$scan" $(( BRANCH_WALL_H * 60 )) branch     # scan + relax in one job
     done
 }
 

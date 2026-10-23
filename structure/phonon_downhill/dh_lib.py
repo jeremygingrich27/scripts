@@ -25,12 +25,17 @@ def read_poscar(path):
     return dict(title=lines[0], lattice=lattice, species=species, counts=counts, frac=frac)
 
 
-def write_poscar(path, s, title=None):
-    """Write a VASP5 POSCAR (Direct) from the dict read_poscar returns."""
+def write_poscar(path, s, title=None, frozen=False):
+    """Write a VASP5 POSCAR (Direct) from the dict read_poscar returns.
+    frozen=True adds Selective dynamics with every atom F F F (only the cell can move)."""
     out = [title or s["title"], "1.0"]
     out += ["  %21.16f %21.16f %21.16f" % tuple(v) for v in s["lattice"]]
-    out += ["  " + "  ".join(s["species"]), "  " + "  ".join(str(c) for c in s["counts"]), "Direct"]
-    out += ["  %20.16f %20.16f %20.16f" % tuple(p) for p in s["frac"]]
+    out += ["  " + "  ".join(s["species"]), "  " + "  ".join(str(c) for c in s["counts"])]
+    if frozen:
+        out += ["Selective dynamics"]
+    out += ["Direct"]
+    flags = "   F   F   F" if frozen else ""
+    out += ["  %20.16f %20.16f %20.16f" % tuple(p) + flags for p in s["frac"]]
     open(path, "w").write("\n".join(out) + "\n")
 
 
