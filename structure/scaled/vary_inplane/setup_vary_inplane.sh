@@ -15,6 +15,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../../../lib/slurm_defaults.sh"
+source "${SCRIPT_DIR}/../../../lib/mesh_lib.sh"      # gen_values
 PSCALER="${SCRIPT_DIR}/../../editor/poscar_scaler.py"
 WCHAIN="${SCRIPT_DIR}/../../../jobs/write_chain_vasp_jobscript.sh"
 
@@ -67,23 +68,11 @@ for f in POSCAR_ref INCAR.seed INCAR.prop KPOINTS POTCAR; do
     need_file "${SCRIPT_DIR}/${f}" "asset ${f}"
 done
 need_file "$PSCALER" "poscar_scaler.py"
-(( MAKE_JOBS )) && need_file "$WCHAIN" "write_chain_vasp_jobscript.sh"
+if (( MAKE_JOBS )); then need_file "$WCHAIN" "write_chain_vasp_jobscript.sh"; fi
 
 # ---- helpers ----------------------------------------------------------------
-# gen_values SPEC : emit values rounded to 0.01, one per line, in the order the
-# spec implies for a list; ranges are emitted ascending (caller reorders).
-gen_values() {
-    local spec="$1"
-    if [[ "$spec" == *:* ]]; then
-        IFS=':' read -r a b s <<< "$spec"
-        awk -v a="$a" -v b="$b" -v s="$s" 'BEGIN{
-            n=int((b-a)/s + 0.5);
-            for(i=0;i<=n;i++){ v=a+i*s; v=int(v*100 + (v<0?-0.5:0.5))/100; printf "%g\n", v }
-        }'
-    else
-        local x; for x in $spec; do awk -v v="$x" 'BEGIN{printf "%g\n", int(v*100+0.5)/100}'; done
-    fi
-}
+# gen_values SPEC [DECIMALS] comes from lib/mesh_lib.sh — it emits the values of a
+# list or a start:stop:step range, rounded to 2 decimals, ascending.
 
 # ---- resolve value lists ----------------------------------------------------
 mapfile -t SCALES < <(gen_values "$SCALES_SPEC")
@@ -141,5 +130,7 @@ done
 n_scale=${#SCALES[@]}; per=$(( ${#ZC[@]} + ${#ZE[@]} ))
 echo
 echo "Done: ${n_scale} scales x ${per} z-points = $(( n_scale * per )) decks under ${OUT}"
-(( MAKE_JOBS )) && echo "      + ${n_scale} x 2 chain jobscripts (jobscript_compressed / jobscript_elongated)"
+if (( MAKE_JOBS )); then
+    echo "      + ${n_scale} x 2 chain jobscripts (jobscript_compressed / jobscript_elongated)"
+fi
 echo "Next: rsync ${OUT} to \$WORK on TACC, then in each scale dir: sbatch jobscript_compressed jobscript_elongated"

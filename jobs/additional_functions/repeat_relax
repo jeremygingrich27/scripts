@@ -1,0 +1,7 @@
+# repeat_relax — iterate VASP in this directory until POSCAR ~ CONTCAR.
+# Uses the refactored structure/relax/repeat_relax.sh: it checkpoints every
+# iteration into relaxation_outputs/iter_N/, logs to relaxation.log, and resumes
+# where it left off if the job is resubmitted. --no-kpoints keeps the k-mesh
+# fixed as the cell relaxes (comparability with the static runs; no vaspkit
+# dependency inside the job).
+bash ~/scripts/structure/relax/repeat_relax.sh --no-kpoints

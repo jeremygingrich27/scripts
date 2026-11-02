@@ -98,10 +98,13 @@ echo "Copying forward: ${COPY[*]:-(none)}"
 echo
 
 DIRS_LITERAL=$(printf '"%s" ' "${DIRS[@]}")
-COPY_LITERAL=$(printf '"%s" ' "${COPY[@]}")
+# printf with a format but no arguments would emit a stray "" element, giving the
+# jobscript a one-element FILES_TO_COPY array when nothing is copied forward.
+COPY_LITERAL=""
+if (( ${#COPY[@]} )); then COPY_LITERAL=$(printf '"%s" ' "${COPY[@]}"); fi
 
 # ── Write the jobscript (shared header + chain body) ─────────────────────────
-vasp_slurm_header "$JOBNAME" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" > "$JOBSCRIPT"
+vasp_slurm_header "$JOBNAME" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" "$(basename "$JOBSCRIPT")" > "$JOBSCRIPT"
 cat >> "$JOBSCRIPT" <<EOF
 
 ROOT="\$PWD"
@@ -114,22 +117,23 @@ for ((i=0; i<\${#DIRS[@]}; i++)); do
     echo "Skipping \$CUR (already completed)"
     continue
   fi
-  echo "▶ Step \$((i+1))/\${#DIRS[@]} : \$CUR"
+  echo "Step \$((i+1))/\${#DIRS[@]} : \$CUR"
   cd "\$CUR"
   if (( i > 0 && \${#FILES_TO_COPY[@]} > 0 )); then
     for f in "\${FILES_TO_COPY[@]}"; do
       cp -f "\$ROOT/\${DIRS[i-1]}/\$f" "\$f" 2>/dev/null || echo "  (no \$f to copy forward)"
     done
   fi
-  ibrun ${VASP_BIN}
+  ibrun "\$VASP"
   rc=\$?
-  (( rc != 0 )) && { echo "❌ VASP failed (code \$rc) in \$CUR"; exit \$rc; }
+  if (( rc != 0 )); then
+    echo "VASP failed with code \$rc in \$CUR"
+    exit \$rc
+  fi
   touch COMPLETED
   cd "\$ROOT"
 done
 
-echo "🎉 Chain complete."
-bash ~/scripts/util/parse_data.sh -x
 EOF
 
 echo "✅ Jobscript written to ./${JOBSCRIPT}"

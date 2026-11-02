@@ -113,7 +113,7 @@ fi
 [[ -z "$SELECTED_DIR" || -d "$SELECTED_DIR" ]] || die "target directory not found: $SELECTED_DIR"
 
 # ── 1. Header (from the shared lib) ──────────────────────────────────────────
-vasp_slurm_header "$NAME" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" > jobscript
+vasp_slurm_header "$NAME" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" "jobscript" > jobscript
 cat >> jobscript <<'EOF'
 start_time=$(date +%s)
 CURRENT_DIR=$(pwd)

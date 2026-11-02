@@ -78,7 +78,7 @@ scf_body() {
     cat <<'BODY'
 
 cd "$SLURM_SUBMIT_DIR"
-ibrun vasp_std
+ibrun "$VASP"
 BODY
 }
 
@@ -91,7 +91,7 @@ if ! grep -q "General timing and accounting" ../scf/OUTCAR 2>/dev/null; then
     exit 1
 fi
 cp ../scf/CHGCAR .
-ibrun vasp_std
+ibrun "$VASP"
 BODY
 }
 

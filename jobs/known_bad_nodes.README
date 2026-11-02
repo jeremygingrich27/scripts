@@ -1,0 +1,22 @@
+LS6 nodes that have shown the pathological slowdown (1700-8700 s per SCF step
+against 17-50 s for identical work). One comma-separated line, ready for
+    sbatch --exclude="$(cat ~/scripts/jobs/known_bad_nodes.txt)" jobscript
+and for seeding a run directory's .guard_excluded (see slow_node_guard.sh).
+
+  node       job(s)                        evidence
+  c307-016   3423497                       48 h timeout, 7600 s/step
+  c308-023   3427913                       0/45 decks in 8 h, 4150 s/step
+  c309-018   3427914                       0/45 decks in 8 h, 1900 s/step
+  c311-031   3427915                       0 ionic steps in 8 h
+  c311-134   3390008                       48 h timeout, 1 ionic step
+  c311-141   3426049                       0/45 decks, 1700 s/step
+  c311-161   3423499                       48 h timeout, 8000 s/step
+  c311-211   3405469                       watchdog fired, no LOOP in 3600 s
+  c312-022   3425996                       0/45 decks
+  c312-143   3426064                       0 ionic steps
+  c314-051   3423498, 3428927  TWICE       48 h timeout 8500 s/step; then 60 min frozen
+  c314-174   3423082                       48 h timeout, 5600 s/step
+
+Inputs were proven identical to fast-running twins in every case, and the slow
+set changes identity between batches, so this tracks placement, not settings.
+Remove a node here if TACC confirms it has been repaired.

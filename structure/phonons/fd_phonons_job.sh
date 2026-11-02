@@ -49,7 +49,7 @@ echo "Found ${#DIRS[@]} subdirectories:"; printf '  %s\n' "${DIRS[@]}"; echo
 
 DIRS_LITERAL=$(printf '"%s" ' "${DIRS[@]}")
 
-vasp_slurm_header "phonons_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" > "$JOBSCRIPT"
+vasp_slurm_header "phonons_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" "$(basename "$JOBSCRIPT")" > "$JOBSCRIPT"
 cat >> "$JOBSCRIPT" <<EOF
 
 ROOT="\$PWD"
@@ -61,7 +61,7 @@ for DIR in "\${DIRS[@]}"; do
     if [[ -f COMPLETED ]]; then
         echo "  Already completed – skipping"; cd "\$ROOT"; continue
     fi
-    ibrun ${VASP_BIN} || exit \$?
+    ibrun "\$VASP" || exit \$?
     touch COMPLETED
     cd "\$ROOT"
 done

@@ -11,6 +11,7 @@ relevant calculation directory unless otherwise noted.
 ```
 scripts/
 ├── lib/                – shared SLURM defaults + helpers (sourced by job scripts)
+│                       (slurm_defaults.sh, mesh_lib.sh: scale specs + walltime math)
 ├── jobs/               – SLURM job generation and submission
 ├── magnetism/          – MAGMOM generation for coplanar orderings
 ├── structure/
@@ -56,6 +57,168 @@ scripts/
 ```
 
 ---
+
+## lib/vasp_variants.sh — the SCF-variant table and the IBRION rule
+
+One place for the settings that distinguish otherwise-identical runs, sourced by
+`structure/make_run.sh` and `util/incar_nm_nou.sh` so the two cannot drift.
+
+| variant | SIGMA | EDIFF | when |
+|---------|-------|-------|------|
+| `sigma005_e8` | 0.05 | 1E-8 | the parent settings; default |
+| `sigma010_e7` | 0.10 | 1E-7 | wider smearing for metallic NM |
+
+The variant name is also the directory-name fragment, so it stays
+filesystem-safe: `sigma<SIGMA without the dot>_e<EDIFF exponent>`.
+
+```bash
+source lib/vasp_variants.sh
+variant_valid sigma005_e8            # 0 if known
+variant_sigma sigma005_e8            # 0.05
+variant_ediff sigma005_e8            # 1E-8
+IFS=$'\t' read -r ibrion reason < <(relax_ibrion nomag_noU sigma005_e8)
+```
+
+**The IBRION rule.** `relax_ibrion ORDER VARIANT` returns 2 (CG) everywhere
+except a non-magnetic no-U relaxation at EDIFF 1E-8, where it returns 1
+(RMM-DIIS). Without U the system is metallic, and `EDIFFG=-1E-3` asks the
+ZBRENT line minimiser to resolve energy differences that have fallen to
+SCF-noise level; it cannot bracket and dies. Job 3426063 died exactly this way
+on 2026-09-10 and converged in 3 iterations once restarted with IBRION=1. AF4
+(3426065) survived IBRION=2 at the same settings, so this is a propensity
+rather than a certainty — 1 is simply the safe default for that corner.
+
+Adding a variant here makes it available to both scripts at once.
+
+## util/incar_nm_nou.sh — magnetic +U INCAR to non-magnetic no-U
+
+```bash
+incar_nm_nou.sh -i INCAR -o INCAR.nm_noU [--variant sigma005_e8|sigma010_e7] \
+                [--ibrion N] [--sigma X] [--ediff X] [--lcharg VAL] \
+                [--keep-lorbit] [--system TEXT]
+```
+
+Drops `MAGMOM`, the whole `LDAU*` block, `LMAXMIX`, the `AMIX`/`BMIX` group and
+`LORBIT`; sets `ISPIN=1` and `ICHARG=2`. Everything else — functional, ENCUT,
+PREC, k-mesh coupling, NCORE — is carried through from the parent untouched,
+and a provenance block at the end lists exactly what changed and why.
+
+`LORBIT` is dropped **by default**: with no spin the per-ion magnetisation table
+is meaningless and PROCAR is large (41 GB of them came off `$WORK` in the
+2026-09-09 cleanup). Pass `--keep-lorbit` to retain it. `--no-lorbit` still
+works as a no-op alias.
+
+With `--variant` it also applies SIGMA/EDIFF and, for a relaxation (`NSW > 0`),
+the IBRION rule — both from `lib/vasp_variants.sh`. Verified: transforming the
+converged `AFII_PBE_Cu_pv/elongated/isym2` INCAR with `--variant sigma005_e8`
+produces an INCAR identical, tag for tag, to what `make_run.sh` generates for
+`nomag_noU` at the same variant.
+
+Use `make_run.sh` for a new run; use this when you need the NM variant of an
+INCAR that already exists.
+
+## structure/make_run.sh — one run directory, one command
+
+Builds a complete VASP run from a relaxed structure: fixes the naming, composes
+the INCAR from the magnetic order / functional / SCF variant, and writes the
+jobscript through `vasp_slurm_header` so the slow-node guard and node
+exclusions come for free. Replaces assembling these by hand.
+
+```bash
+make_run.sh --structure PATH/CONTCAR --functional pbe|pbesol \
+            --order AFII|AF4|nomag_noU --branch compressed|elongated \
+            [--variant sigma005_e8|sigma010_e7] [--calc relax|static] \
+            [--chgcar FILE] [--root DIR] [--submit] [-y] [-n]
+```
+
+Layout produced, matching `phonons_with_phonopy/`:
+
+```
+<root>/<functional>/<order>/axially_<branch>/<calc>_<variant>/
+    POSCAR  INCAR  KPOINTS  POTCAR  jobscript  PROVENANCE.txt
+```
+
+`PROVENANCE.txt` records the source structure and its md5, the lattice, every
+choice made, the POTCAR md5 and the VASP binary — so a directory explains
+itself without reference to how it was made.
+
+### What the flags decide
+
+| choice | effect |
+|--------|--------|
+| `--functional pbe` / `pbesol` | `GGA = PE` / `PS` |
+| `--order AFII` / `AF4` | `ISPIN=2`, the order's MAGMOM, `LMAXMIX=4`, `LORBIT=11`, AMIX/BMIX block, `LDAU` block |
+| `--order nomag_noU` | `ISPIN=1`, no MAGMOM, no LDAU, `ICHARG=2` |
+| `--variant sigma005_e8` | `SIGMA 0.05`, `EDIFF 1E-8`  (the parent settings) |
+| `--variant sigma010_e7` | `SIGMA 0.10`, `EDIFF 1E-7`  (wider smearing for metallic NM) |
+| `--calc relax` | `IBRION` per the rule below, `ISIF=3`, `NSW=40`, `EDIFFG=-1E-3`, wrapped in `repeat_relax.sh` |
+| `--calc static` | `IBRION=-1`, `NSW=0`, single `ibrun` |
+| `--chgcar FILE` | copies it in and sets `ICHARG=1`; otherwise `ICHARG=2` |
+
+**The IBRION rule.** A relaxation uses `IBRION=2`, except `nomag_noU` +
+`sigma005_e8`, which uses `1`. IBRION=2's ZBRENT line minimiser cannot bracket
+once the energy differences it is chasing fall to SCF-noise level, which is
+what `EDIFFG=-1E-3` demands of a metallic system without U. That killed job
+3426063 on 2026-09-10. The reason is written into both the INCAR and
+`PROVENANCE.txt` so it travels with the run.
+
+MAGMOM patterns live in `lib/run_templates/magmom_{AFII,AF4}.txt`, extracted
+verbatim from the converged runs rather than retyped. They are only valid for
+the 64-atom cell.
+
+Verified against the existing tree: with `--chgcar`, the INCAR it generates for
+pbe / AFII / elongated / sigma005_e8 is byte-identical to the one from the
+converged `AFII_PBE_Cu_pv/elongated/isym2` run.
+
+## Slow-node protection (automatic)
+
+LS6 nodes intermittently run VASP 100-200x slower than normal on byte-identical
+inputs -- 1700-8700 s per SCF step against 17-50 s. A job that lands on one
+consumes its whole reservation and produces nothing. Evidence, per node, is in
+`jobs/known_bad_nodes.README`.
+
+Every jobscript emitted through `vasp_slurm_header` gets two defences, with no
+action needed from the generator or the caller:
+
+1. `#SBATCH --exclude=` listing the nodes in `jobs/known_bad_nodes.txt`, baked in
+   at generation time.
+2. A background `jobs/slow_node_guard.sh`, which aborts and resubmits elsewhere.
+
+The guard runs in three stages:
+
+| stage | check | default |
+|-------|-------|---------|
+| A | VASP writes anything at all | 1800 s |
+| B | first SCF step appears, and is fast enough | 600 s / 150 s per step |
+| C | OSZICAR keeps advancing thereafter | 600 s of silence |
+
+On abort it adds the node to `<root>/.guard_excluded`, resubmits with
+`--exclude` covering every node known bad, and cancels itself. Up to 3 retries,
+logged to `<root>/.guard.log`.
+
+Two rules make this work for every jobscript shape:
+
+- **Progress is read from OSZICAR, never OUTCAR.** OUTCAR's write buffer lags
+  minutes behind on Lustre and a healthy run will read as stalled.
+- **The run directory is always `$VASP_RUN_ROOT`**, set by the header before any
+  `cd`. Generators must not invent their own name for it. A guard wired to a
+  shape-specific variable is exactly how the 2026-09-11 `$PARENT` bug happened,
+  where the guard silently got an empty root.
+
+The guard locates the run's own OUTCAR/OSZICAR under that root, one level deep,
+so chains that `cd` between decks are handled with no special-casing.
+
+Knobs (export before generating):
+
+```bash
+VASP_GUARD=0                       # emit a jobscript with neither defence
+VASP_GUARD_OPTS="--max-step 300"   # pass options through to the guard
+VASP_EXCLUDE="c311-134,c312-022"   # override the node list entirely
+VASP_EXCLUDE_FILE=/path/to/list    # or point at a different file
+```
+
+Add a node to `jobs/known_bad_nodes.txt` when one misbehaves; remove it if TACC
+confirms a repair.
 
 ## jobs/
 
@@ -483,6 +646,65 @@ HH:MM:SS` (chain walltime), `--no-jobscripts` (decks only), `-y/--yes`, `-h`.
 Dir names (`vary_inplane_lattice_scale_<s>/POSCAR_z_<z>/`) match the
 `data_parser.sh` convention. rsync `--out` to `$WORK`, then `sbatch
 jobscript_compressed jobscript_elongated` in each scale dir.
+
+---
+
+### `setup_structural_mesh.sh`
+Build a 2D **(a=b in-plane) x (c)** mesh of scaled structures around one relaxed
+(or forced-tetrahedral) structure, plus the jobscript(s) that run the whole mesh.
+Symlinked as `~/setup_structural_mesh.sh` (locally and on LS6), so it runs from
+anywhere. The mesh is **centred on the unscaled structure**: give a percentage
+span per axis and a step in percent, and the scales run `1 +/- span` in those
+steps, so scale `1.0` is always a mesh point.
+
+```bash
+# from a directory with POSCAR, INCAR, KPOINTS, POTCAR and the unscaled OUTCAR
+# (e.g. .../AFII_PBE_Cu_pv/elongated/forced_tetra)
+~/setup_structural_mesh.sh                        # asks for the spans, then builds
+~/setup_structural_mesh.sh -y --a 2 --c 4 --step 1        # 5 x 9 = 45 structures
+~/setup_structural_mesh.sh -y --a 2 --a-step 0.5 --c 4 --c-step 2 --chgcar
+~/setup_structural_mesh.sh -y --a 2 --c 4 --no-jobscripts # decks only
+```
+
+Run with no `--a`/`--c` it prompts for the in-plane span, the c span and the step
+(Enter accepts the shown default); `-y` or passing the flags skips the prompts.
+For an off-centre mesh, `--a`/`--c` still accept an explicit `"0.98 1.0 1.02"`
+list or a `lo:hi:step` range.
+
+Creates `structural_mesh/POSCAR_a_<sa>_c_<sc>/` holding `POSCAR INCAR KPOINTS
+POTCAR` (`--chgcar` adds CHGCAR, `--extra "F1 F2"` adds anything else), plus
+`mesh_index.dat` (dir, scales, resulting a/b/c in Å, volume). Each POSCAR is the
+source scaled by `(sa, sa, sc)` with `poscar_scaler.py` — fractional coordinates
+and the line-2 scale factors are untouched, so forced internal geometry carries
+through and per-axis line-2 factors compose.
+
+**Walltime.** The per-structure time is the last `Elapsed time (sec):` in the
+unscaled `OUTCAR` (`--outcar FILE`, or `--time-per-calc T` if there is none)
+times `--safety` (default 1.2). The mesh job asks for that x the number of
+structures; if the total exceeds `--max-time` (default `48:00:00`, the LS6
+`normal` limit) the mesh is split into `jobscript_part1, _part2, ...`, each
+sized to fit. Jobscripts are delegated to `write_chain_vasp_jobscript.sh` with
+**nothing copied forward** — runs are sequential but independent — so a
+directory is skipped on resubmit once it holds a `COMPLETED` file.
+
+| Flag | Description | Default |
+|------|-------------|---------|
+| `--a PCT` / `--c PCT` | span either side of the unscaled cell, in percent (an explicit list/range is still accepted) | `4` |
+| `--step PCT` | step in percent, both axes | `1` |
+| `--a-step PCT` / `--c-step PCT` | per-axis step override | `--step` |
+| `--out DIR` | output root | `./structural_mesh` |
+| `--poscar FILE` | structure to scale (e.g. `CONTCAR`) | `POSCAR` |
+| `--decimals N` | scale rounding in directory names | what the step needs |
+| `--chgcar`, `--extra "F1 F2"` | extra files copied into every deck | — |
+| `--outcar FILE`, `--time-per-calc T`, `--safety F` | per-structure walltime | `OUTCAR`, —, `1.2` |
+| `--max-time T` | queue limit that sets the chunk size | `48:00:00` |
+| `--name`, `-N -n -q -A` | SLURM job name stem + resources | `<dirname>_mesh`, lib defaults |
+| `--no-jobscripts`, `-y/--yes` | decks only / no prompts | — |
+
+Parse the finished mesh from inside `structural_mesh/` with
+`bash ~/scripts/util/parse_data.sh -x` (its `find -maxdepth 2` picks up every
+mesh directory); join `energies.dat` to `mesh_index.dat` on the directory name
+for the 2D surface.
 
 ---
 

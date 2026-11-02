@@ -10,4 +10,4 @@ echo -e "102\n2\n0.03" | vaspkit
 echo -e "303" | vaspkit
 mv KPATH.in QPOINTS
 	
-ibrun vasp_std > phonons.out
+ibrun "$VASP_BIN" > phonons.out

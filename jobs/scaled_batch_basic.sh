@@ -93,7 +93,7 @@ echo
 DIRS_LITERAL=$(printf '"%s" ' "${DIRS[@]}")
 COPY_LITERAL=$(printf '"%s" ' "${COPY[@]}")
 
-vasp_slurm_header "chain_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" > "$JOBSCRIPT"
+vasp_slurm_header "chain_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" "$(basename "$JOBSCRIPT")" > "$JOBSCRIPT"
 cat >> "$JOBSCRIPT" <<EOF
 
 ROOT="\$PWD"
@@ -106,21 +106,24 @@ for ((i=0; i<\${#DIRS[@]}; i++)); do
     echo "Skipping \$CUR (already completed)"
     continue
   fi
-  echo "▶ Step \$((i+1))/\${#DIRS[@]} : \$CUR"
+  echo "Step \$((i+1))/\${#DIRS[@]} : \$CUR"
   cd "\$CUR"
   if (( i > 0 && \${#FILES_TO_COPY[@]} > 0 )); then
     for f in "\${FILES_TO_COPY[@]}"; do
       cp -f "\$ROOT/\${DIRS[i-1]}/\$f" "\$f" 2>/dev/null || echo "  (no \$f to copy forward)"
     done
   fi
-  ibrun ${VASP_BIN}
+  ibrun "\$VASP"
   rc=\$?
-  (( rc != 0 )) && { echo "❌ VASP failed (code \$rc) in \$CUR"; exit \$rc; }
+  if (( rc != 0 )); then
+    echo "VASP failed with code \$rc in \$CUR"
+    exit \$rc
+  fi
   touch COMPLETED
   cd "\$ROOT"
 done
 
-echo "🎉 All calculations finished successfully."
+echo "All calculations finished."
 bash ~/scripts/util/parse_data.sh
 EOF
 

@@ -56,7 +56,7 @@ echo
 
 DIRS_LITERAL=$(printf '"%s" ' "${STRAIN_DIRS[@]}")
 
-vasp_slurm_header "elastic_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" > "$JOBSCRIPT"
+vasp_slurm_header "elastic_vasp" "$NODES" "$CORES" "$QUEUE" "$TIME" "$ACCOUNT" "$(basename "$JOBSCRIPT")" > "$JOBSCRIPT"
 cat >> "$JOBSCRIPT" <<EOF
 
 ROOT="\$PWD"
@@ -64,20 +64,23 @@ DIRS=($DIRS_LITERAL)
 
 for ((i=0; i<\${#DIRS[@]}; i++)); do
   CUR="\${DIRS[i]}"
-  echo "▶ Step \$((i+1))/\${#DIRS[@]} : \$CUR"
+  echo "Step \$((i+1))/\${#DIRS[@]} : \$CUR"
   cd "\$CUR"
   if [[ -f "COMPLETED" ]]; then
-    echo "↪ Already completed - skipping"
+    echo "Already completed - skipping"
     cd "\$ROOT"; continue
   fi
-  ibrun ${VASP_BIN}
+  ibrun "\$VASP"
   rc=\$?
-  (( rc != 0 )) && { echo "❌ VASP failed (code \$rc) in \$CUR"; exit \$rc; }
+  if (( rc != 0 )); then
+    echo "VASP failed with code \$rc in \$CUR"
+    exit \$rc
+  fi
   touch COMPLETED
   cd "\$ROOT"
 done
 
-echo "🎉 All strain calculations finished successfully."
+echo "All strain calculations finished."
 EOF
 
 echo "✅ Jobscript written to ./${JOBSCRIPT}"

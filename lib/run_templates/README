@@ -1,0 +1,11 @@
+Canonical fragments used by structure/make_run.sh.
+
+magmom_AFII.txt, magmom_AF4.txt
+    One MAGMOM value per ion in POSCAR order: 32 Cu then 32 O. Extracted
+    verbatim from the converged runs (AFII from elongated/isym2, AF4 from
+    elongated/isym0) rather than retyped, so they stay authoritative.
+    Only valid for the 64-atom cell.
+
+KPOINTS
+    4x4x4 Gamma-centred. Held fixed across the relaxation and the static runs
+    so energies stay comparable; do not let vaspkit regenerate it mid-relax.

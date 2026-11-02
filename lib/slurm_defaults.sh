@@ -20,9 +20,13 @@
 : "${VASP_NODES:=1}"
 : "${VASP_CORES:=128}"                       # one full LS6 node = 128 cores
 : "${VASP_TIME:=48:00:00}"
-: "${VASP_COMPILER_MODULES:=intel/19.1.1 impi/19.0.9}"
-: "${VASP_MODULE:=vasp/6.3.0}"
-: "${VASP_BIN:=vasp_std}"                     # ibrun launches this (no -np on TACC)
+: "${VASP_COMPILER_MODULES:=intel/19.1.1 impi/19.0.9}"   # only used with VASP_MODULE
+# VASP_BIN is what ibrun launches (no -np on TACC). It defaults to Jeremy's own
+# 6.5.1 build, which is what the tCuO relax / forced_tetra runs used; VASP_MODULE
+# is empty to match, since a path needs no module. To go back to a module build:
+#   VASP_MODULE=vasp/6.3.0 VASP_BIN=vasp_std bash write_jobscript.sh
+: "${VASP_BIN:=/home1/10117/jerging27/software/vasp/vasp.6.5.1/bin/vasp_std}"
+: "${VASP_MODULE:=}"                          # empty: no VASP module, use VASP_BIN
 
 # ---------------------------------------------------------------------------
 # vasp_slurm_header NAME NODES CORES QUEUE TIME ACCOUNT
@@ -32,6 +36,11 @@
 # ---------------------------------------------------------------------------
 vasp_slurm_header() {
     local name="$1" nodes="$2" cores="$3" queue="$4" time="$5" account="$6"
+    local jobscript_name="${7:-jobscript}"
+    local modules=""
+    [[ -n "${VASP_MODULE}" ]] && modules="module load ${VASP_COMPILER_MODULES}
+module load ${VASP_MODULE}"
+
     cat <<HDR
 #!/bin/bash
 #SBATCH -J ${name}
@@ -43,10 +52,11 @@ vasp_slurm_header() {
 #SBATCH -t ${time}
 #SBATCH -A ${account}
 
-module purge
-module load ${VASP_COMPILER_MODULES}
-module load ${VASP_MODULE}
+module reset
+${modules}
 export OMP_NUM_THREADS=1
+
+VASP=${VASP_BIN}
 HDR
 }
 
