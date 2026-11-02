@@ -64,6 +64,7 @@ run_dir/
 | `run_aflowlib.sh` | Runs the same sweeps interactively with `mpirun` — for machines with no scheduler/modules (e.g. aflowlib). |
 | `pick_converged.py` | Read a relax sweep and report the *coarsest* ecut / k-mesh whose cell matches the densest case within tolerance (the cheapest converged setting). `--bare` prints just the value for shell capture. |
 | `gen_final.py` | Write `final/relax.in` (tight vc-relax) + `final/scf.in` (scf for phonons) at a chosen ecut + mesh, seeded from a converged structure. |
+| `gen_adatom_111.py` | pw.x scf inputs for one adatom (Sc/N) on a rocksalt (111) slab (hexagonal cell) in an n x n supercell, at named sites (top/hcp/fcc/bridge) or a wedge grid, or the matching clean-slab reference -> `<outdir>/<site>/scf.in`. |
 | `make_deposition.py` | Interactive: build adatom deposition inputs from a slab `scf.in` -> `<element>/<nospin\|spin>/h<H>/xy_<x>_<y>/`. |
 | `apply_structure.py` | Copy the cell + positions from one pw.x input into another (carries the relaxed geometry from `relax.in` into `scf.in` at run time). |
 | `qe2poscar.py` | Write a VASP `POSCAR` from a pw.x input (default `./scf.in` -> `./POSCAR`) for viewing in VESTA; crystal positions -> Direct, others -> Cartesian Å; `Cu1`/`Cu2`-style labels kept as separate groups. `--from-out scf.out` uses the last final coordinates of a relax/vc-relax (cell from the output if printed, else from the input). |
@@ -361,6 +362,39 @@ Sc / 1/2 E(N2)); neither is generated here.
 contiguous rows (slab templates often have blank lines grouping the species) and
 rewrite rows in place, which breaks as soon as the atom count grows. The shared
 module is left untouched so the convergence scripts are unaffected.
+
+## Adatoms on (111) slabs (`gen_adatom_111.py`)
+
+Written 2026-10-16 (Jeremy asked me to write it directly). Inputs only.
+
+```
+gen_adatom_111.py --slab-in SLAB/scf.in --slab-out SLAB/scf.out --n 2 \
+    --adatom Sc --sites top,hcp,fcc,bridge --height 1.3242 --outdir OUT
+gen_adatom_111.py --slab-in SLAB/scf.in --slab-out SLAB/scf.out --n 3 --outdir OUT/clean
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--slab-in` | required | relaxed 1x1 slab input: cell (angstrom), species, pseudo_dir, HUBBARD U |
+| `--slab-out` | none | its relax output; positions come from the last "final coordinates" block |
+| `--n` | required | lateral supercell n x n (a1, a2 scaled; c unchanged) |
+| `--k` | 12 // n | in-plane k mesh, written `k k 1  0 0 0` |
+| `--adatom` | none | Sc or N; omit for the clean-slab reference |
+| `--sites` | top | comma list of top, hcp, fcc, bridge, or `grid:M` (M divisions, (M+1)(M+2)/2 points `g<i>_<j>`) |
+| `--height` | required with --adatom | angstrom above the top-plane atom, same for every site |
+| `--seed-d2` | off | Sc1 starting_ns_eigenvalue: spin-up d 4, 5 = 1, all others 0 (as atom_Sc_nsd2) |
+| `--start-mag` | 0.5 | starting_magnetization on the adatom species; slab species get 0.0 (set explicitly: QE 7.3 stops only if none is set) |
+| `--ecut`, `--mixing-beta`, `--maxstep` | 90, 0.2, 300 | ecutwfc, mixing_beta, electron_maxstep |
+
+Sites are read off the slab's own top three planes (1x1 crystal units): top = top-plane
+atom, hcp = 2nd-plane atom, fcc = 3rd-plane atom, bridge = hcp-fcc midpoint (midway
+between two top atoms). hcp and fcc are taken on the images that make the compact
+triangle with top (all sides a/sqrt3). The adatom goes over the origin 1x1 cell.
+
+Every input: scf, nspin 2, gaussian 0.01 Ry, dipole correction (tefield/dipfield,
+edir 3, emaxpos 0.95, eopreg 0.10, eamp 0), adatom as its own species (Sc1/N1, same
+pseudo), a Sc1 adatom gets the slab's Sc U. pseudo_dir is copied unchanged from
+`--slab-in`, so generate from inputs whose pseudo_dir is valid where the runs happen.
 
 ## Slab charge-density cuts (`gen_pp_slab.py`)
 

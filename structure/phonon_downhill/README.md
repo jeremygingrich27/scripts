@@ -80,6 +80,19 @@ CHGCARs are moved to `$SCRATCH/phonon_downhill/<job id>/<run path>/` (`CHGCAR.lo
 | `check_moments.py` | AFII signs and size from the LDAUPRINT occupation matrices |
 | `symmetry_step.py` | findsym with moments along c -> .cif + GROUP |
 | `dh_lib.py` | POSCAR / INCAR / OUTCAR helpers |
+| `evolution.sh` | LOCAL: fetch the trees from LS6 and rebuild the evolution folder (wrapper for the two below) |
+| `fetch_trees.sh` | LOCAL: one rsync of the small record files (structures, .cif, GROUP, scan.dat, mode lists, state) + squeue |
+| `build_evolution.py` | one folder per branch, named by mode chain and nested (SM4_Pmma/SM4_Pmma__X2-_Cmcm/): scan-min + relaxed POSCARs, .cif, summary.txt |
+
+## Evolution folder (2026-10-23)
+Run on the local machine (needs the `ls6` ControlMaster):
+```
+~/scripts/structure/phonon_downhill/evolution.sh ~/Research/Thesis/tCuO/phonon_structure_optimization/evolution
+```
+Each branch folder has `round_N_scan-min.POSCAR` (atoms moved along the phonon pattern only), `round_N_relaxed.POSCAR`
+(c relaxed), `round_N.cif` (findsym), and `summary.txt`: state, scan minimum (u, E - E(0)), c before/after the
+relax, magnetic group, lowest mode + directions. Missing pieces (relax still running, ...) are skipped and the
+summary says so. Safe to rerun at any time; it only overwrites. Later: a step inside `downhill.sh` (Jeremy, 2026-10-23).
 
 ## Validation (2026-10-16, locally)
 
