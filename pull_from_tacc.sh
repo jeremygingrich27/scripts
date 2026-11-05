@@ -10,13 +10,20 @@
 
 set -euo pipefail
 
-TACC_USER="jerging27"
-TACC_HOST="ls6.tacc.utexas.edu"
+# "ls6" is the Host alias in ~/.ssh/config (user jerging27, ControlMaster). Going
+# through the alias reuses an open `ssh ls6` session, so there is no second MFA
+# prompt; the full hostname would bypass the shared connection.
+TACC_HOST="ls6"
 
-# $WORK on LS6 — update this if your allocation number changes
-# Find it with: ssh ls6 'echo $WORK'
-TACC_WORK="/work/$(ssh ${TACC_USER}@${TACC_HOST} 'echo ${WORK##/work/}' 2>/dev/null || echo '10070/jerging27/ls6')"
-TACC_RESEARCH="${TACC_USER}@${TACC_HOST}:${TACC_WORK}/Research/Crystal_Systems"
+# Ask LS6 for $WORK rather than guessing: a hardcoded fallback path went stale
+# (it pointed at 10070/... after the allocation changed). Fail loudly instead.
+TACC_WORK="$(ssh "${TACC_HOST}" 'echo $WORK')" || TACC_WORK=""
+if [[ "${TACC_WORK}" != /work/* ]]; then
+    echo "Error: could not read \$WORK from ${TACC_HOST} (got '${TACC_WORK}')." >&2
+    echo "Open a session first with: ssh ${TACC_HOST}" >&2
+    exit 1
+fi
+TACC_RESEARCH="${TACC_HOST}:${TACC_WORK}/Research/Crystal_Systems"
 
 LOCAL_DIR="${HOME}/Research/Crystal_Systems"
 

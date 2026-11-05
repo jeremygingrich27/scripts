@@ -29,6 +29,17 @@ done
 shift $((OPTIND-1))
 [ $# -ge 1 ] || { grep '^#' "$0" | head -16 | sed 's/^# \{0,1\}//'; exit 1; }
 
+# ImageMagick 7 (Homebrew on macOS) is `magick`, and its -draw flood-fill
+# primitive is `alpha`; IM7 rejects the old `matte` and warns that `convert`
+# is deprecated. ImageMagick 6 (Ubuntu's package) has only `convert`, with `matte`.
+if command -v magick >/dev/null 2>&1; then
+  im=(magick); ident=(magick identify); fill_prim=alpha
+elif command -v convert >/dev/null 2>&1; then
+  im=(convert); ident=(identify); fill_prim=matte
+else
+  echo "vesta2png.sh: ImageMagick not found (need magick or convert)" >&2; exit 1
+fi
+
 for f in "$@"; do
   [ -f "$f" ] || { echo "skip (not found): $f" >&2; continue; }
   out=${f%.tif}; out=${out%.bmp}; out=${out%.TIF}; out=${out%.BMP}; out+=".png"
@@ -49,13 +60,13 @@ for f in "$@"; do
     # bring each corner to 0,0 in turn with -flop/-flip. The four transforms
     # compose to the identity, so the image ends in its original orientation.
     args+=( -alpha set -fuzz 3% -fill none
-            -draw 'matte 0,0 floodfill' -flop
-            -draw 'matte 0,0 floodfill' -flip
-            -draw 'matte 0,0 floodfill' -flop
-            -draw 'matte 0,0 floodfill' -flip )
+            -draw "$fill_prim 0,0 floodfill" -flop
+            -draw "$fill_prim 0,0 floodfill" -flip
+            -draw "$fill_prim 0,0 floodfill" -flop
+            -draw "$fill_prim 0,0 floodfill" -flip )
   fi
   [ -n "$scale" ] && args+=( -resize "${scale}%" )
 
-  convert "${args[@]}" "$out"
-  echo "$(identify -format '%f: %wx%h %b' "$out")   <- $f"
+  "${im[@]}" "${args[@]}" "$out"
+  echo "$("${ident[@]}" -format '%f: %wx%h %b' "$out")   <- $f"
 done
