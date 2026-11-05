@@ -3,7 +3,9 @@
 #
 # Usage:
 #   ./pull_from_tacc.sh              # sync everything
-#   ./pull_from_tacc.sh CuO/AFII    # sync a specific subdirectory
+#   ./pull_from_tacc.sh relax_c     # sync a specific subdirectory
+#
+# $WORK/tCuO on LS6 is mirrored to ~/Research/Thesis/tCuO here.
 #
 # Pulls inputs, processed results, and large outputs (OUTCAR, vasprun.xml)
 # from TACC $WORK. Run this after a batch of jobs completes.
@@ -23,11 +25,11 @@ if [[ "${TACC_WORK}" != /work/* ]]; then
     echo "Open a session first with: ssh ${TACC_HOST}" >&2
     exit 1
 fi
-TACC_RESEARCH="${TACC_HOST}:${TACC_WORK}/Research/Crystal_Systems"
+TACC_RESEARCH="${TACC_HOST}:${TACC_WORK}/tCuO"
 
-LOCAL_DIR="${HOME}/Research/Crystal_Systems"
+LOCAL_DIR="${HOME}/Research/Thesis/tCuO"
 
-# Optional: sync only a subdirectory (e.g. CuO/AFII)
+# Optional: sync only a subdirectory (e.g. relax_c)
 SUBDIR="${1:-}"
 
 # Files excluded from git but worth keeping locally for analysis
@@ -54,8 +56,8 @@ rsync -avz --progress \
     --exclude="*.tar.bz2" \
     --exclude="__pycache__/" \
     --exclude="*.pyc" \
-    "${TACC_RESEARCH}/${SUBDIR}" \
-    "${LOCAL_DIR}/${SUBDIR}"
+    "${TACC_RESEARCH}/${SUBDIR:+${SUBDIR%/}/}" \
+    "${LOCAL_DIR}/${SUBDIR:+${SUBDIR%/}/}"
 
 echo ""
 echo "Sync complete. To commit new inputs/results to git:"
