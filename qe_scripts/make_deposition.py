@@ -20,10 +20,36 @@ orthorhombic cell with c along z, ATOMIC_POSITIONS in `crystal`, and a square
 substrate period (as for rocksalt (001)).
 
 Replaces gen_adatom.py, whose flags this asks for interactively instead.
+
+Non-interactive mode (amendment 2026-12-17), for adatoms or clusters at chosen sites:
+
+    make_deposition.py --slab CLEAN/scf.in --add "Ti 0.25 0.25 1.70" [--add "N ..."] [--dipole] --out CASE/scf.in
+
+Each --add is "element x y height": x, y in fractions of the substrate period (the 1x1 cell for rocksalt (001)),
+placed over the origin period of the cell; height in Angstrom above the top plane. --dipole adds the sawtooth
+dipole correction over the vacuum. --spin makes the run spin-polarized: each added element becomes its own species
+(<element>1, same .upf) with starting magnetization START_MAG; slab atoms start at 0. Everything else is copied from
+the slab input.
+
+Amendment 2026-12-17 (TiN_Growth decisions D4, D5):
+--remove "element x y" (repeatable) deletes the top-plane atom of that element at x, y (fractions of the substrate
+period, over the origin period of the cell), e.g. --remove "N 0 0" for a surface N vacancy; --add is then optional.
+--rattle AMP shifts every added atom by a random amount in [-AMP, AMP] Angstrom along x, y and z, to break symmetry;
+--seed (default 0) fixes the random numbers, so rebuilding gives the same input.
+
+Amendment 2026-12-17 (TiN_Growth D5, Stage 3 S5):
+The non-interactive mode takes any in-plane cell (a1, a2 in the xy plane at any angle, c along z), e.g. the
+hexagonal rocksalt (111) cell; the interactive mode still needs the orthorhombic (001) cell. A threefold hollow is
+labelled by the atom straight below it (hollow_above_Ti, hollow_above_N).
+--relax-top F makes a relaxation of the top F planes plus the added atoms, every other slab atom fixed (0 0 0), with
+forc_conv_thr 1.0d-5 and etot_conv_thr 1.0d-6 (build_rocksalt_slab.py's defaults), nstep 150 and electron_maxstep
+300 (QE's 50 and 100 are tight for adatoms that start away from a minimum). The paper's models: F = 1 on
+(001), F = 2 (the top bilayer) on (111).
 """
 
 import math
 import os
+import random
 import re
 import sys
 
@@ -150,6 +176,35 @@ def check_cell(cell):
     return cell[0][0], cell[1][1], cell[2][2]
 
 
+def slab_cell(cell):
+    """Require a1, a2 in the xy plane (any angle) and c along z; return (a1, a2, c), a1 and a2 as (x, y)."""
+    a1, a2, a3 = cell
+    if max(abs(a1[2]), abs(a2[2]), abs(a3[0]), abs(a3[1])) > 1e-6:
+        raise ValueError("a1, a2 must lie in the xy plane and c along z")
+    return (a1[0], a1[1]), (a2[0], a2[1]), a3[2]
+
+
+def to_cart(f, a1, a2):
+    """In-plane fractional (f1, f2) -> Cartesian (x, y) in A."""
+    return f[0] * a1[0] + f[1] * a2[0], f[0] * a1[1] + f[1] * a2[1]
+
+
+def to_frac(d, a1, a2):
+    """In-plane Cartesian (x, y) in A -> fractional (f1, f2)."""
+    det = a1[0] * a2[1] - a1[1] * a2[0]
+    return (d[0] * a2[1] - d[1] * a2[0]) / det, (a1[0] * d[1] - a1[1] * d[0]) / det
+
+
+def planes_from_top(atoms, c):
+    """Height (A) of each plane, top first; atoms within LAYER_TOL_ANG belong to one plane."""
+    zs = sorted((at[1][2] * c for at in atoms), reverse=True)
+    planes = [zs[0]]
+    for z in zs[1:]:
+        if planes[-1] - z > LAYER_TOL_ANG:
+            planes.append(z)
+    return planes
+
+
 def _wrap(d):
     """Fractional separation into (-0.5, 0.5]."""
     d -= math.floor(d)
@@ -200,7 +255,7 @@ def substrate_period(atoms, layer, a, b):
     return shortest(0) * a, shortest(1) * b
 
 
-def site_label(xy, layer, a, b, c):
+def site_label(xy, layer, a1, a2):
     """Name a point from the top-layer atoms nearest to it.
 
     Being equidistant from two atoms is not enough to be a bridge: every point
@@ -208,7 +263,7 @@ def site_label(xy, layer, a, b, c):
     which is what the vector sum tests."""
     near = []
     for lab, (fx, fy, _fz), _e in layer:
-        dx, dy = _wrap(fx - xy[0]) * a, _wrap(fy - xy[1]) * b
+        dx, dy = to_cart((_wrap(fx - xy[0]), _wrap(fy - xy[1])), a1, a2)
         near.append((math.hypot(dx, dy), lab, dx, dy))
     near.sort()
     d1, lab1 = near[0][0], near[0][1]
@@ -219,7 +274,7 @@ def site_label(xy, layer, a, b, c):
     sy = sum(n[3] for n in tied)
     if math.hypot(sx, sy) > SITE_TOL_ANG:        # not centred on them
         return "-"
-    return {2: "bridge", 4: "hollow"}.get(len(tied), "-")
+    return {2: "bridge", 3: "hollow", 4: "hollow"}.get(len(tied), "-")
 
 
 def wedge_points(period_a, period_b, spacing, region):
@@ -317,7 +372,98 @@ def ask(question, default=None, choices=None):
         return reply
 
 
+def place(text, adds, dipole, spin=False, removes=(), rattle=0.0, seed=0, relax_top=0):
+    """Add atoms given as (element, x, y, height): x, y in fractions of the substrate period, height in A.
+    Remove top-plane atoms given as (element, x, y); shift added atoms at random by up to rattle A per axis.
+    relax_top > 0: relax the top relax_top planes and the added atoms, fix the rest."""
+    a1, a2, c = slab_cell(qi.get_cell(text))
+    a, b = math.hypot(*a1), math.hypot(*a2)
+    unit, atoms = get_atoms(text)
+    if unit != "crystal":
+        sys.exit(f"make_deposition: ATOMIC_POSITIONS are in '{unit}', need 'crystal'")
+    zhi, layer = top_layer(atoms, c)
+    zlo = min(at[1][2] for at in atoms)
+    pa, pb = substrate_period(atoms, layer, a, b)
+    new = list(atoms)
+    if relax_top:
+        planes = planes_from_top(atoms, c)
+        z_cut = planes[relax_top - 1] - LAYER_TOL_ANG
+        new = [(lab, xyz, ["1", "1", "1"] if xyz[2] * c > z_cut else ["0", "0", "0"]) for lab, xyz, _e in atoms]
+    for element, x, y in removes:
+        hits = [at for at in new if at[0] == element and at[1][2] * c > zhi * c - LAYER_TOL_ANG
+                and math.hypot(*to_cart((_wrap(at[1][0] - x * pa / a), _wrap(at[1][1] - y * pb / b)), a1, a2)) < SITE_TOL_ANG]
+        if len(hits) != 1:
+            sys.exit(f"make_deposition: no single top-plane {element} at x = {x}, y = {y}")
+        new.remove(hits[0])
+        print(f"  {element} removed from the top plane at x = {x:.4f}, y = {y:.4f}")
+    rng = random.Random(seed)
+    for element, x, y, height in adds:
+        label = f"{element}1" if spin else element
+        position = [x * pa / a, y * pb / b, (zhi * c + height) / c]
+        if rattle:
+            dx, dy, dz = (rng.uniform(-rattle, rattle) for _ in range(3))
+            fx, fy = to_frac((dx, dy), a1, a2)
+            position = [position[0] + fx, position[1] + fy, position[2] + dz / c]
+            print(f"  {element} rattled by ({dx:+.3f}, {dy:+.3f}, {dz:+.3f}) A")
+        new.append((label, position, ["1", "1", "1"] if relax_top else []))
+    text = set_atoms(text, new)
+    text = qi.set_key(text, "system", "nat", str(len(new)))
+    if spin:
+        for element in sorted({add[0] for add in adds}):
+            text = add_spin(text, get_species(text), element, f"{element}1")
+    if dipole:
+        text = add_dipole(text, zlo, max(at[1][2] for at in new))
+    if relax_top:
+        text = qi.make_relax(text, calculation="relax")
+        text = qi.set_key(text, "control", "forc_conv_thr", "1.0d-5")
+        text = qi.set_key(text, "control", "etot_conv_thr", "1.0d-6")
+        text = qi.set_key(text, "control", "nstep", "150")
+        text = qi.set_key(text, "electrons", "electron_maxstep", "300")
+        free = sum(1 for at in new if at[2] == ["1", "1", "1"])
+        print(f"  relax: top {relax_top} plane(s) and the added atoms free ({free} atoms), {len(new) - free} fixed")
+    for element, x, y, height in adds:
+        xy = (x * pa / a, y * pb / b)
+        label = site_label(xy, layer, a1, a2)
+        if label == "hollow":
+            below = [at for at in atoms if at[1][2] < zhi - LAYER_TOL_ANG / c and math.hypot(
+                *to_cart((_wrap(at[1][0] - xy[0]), _wrap(at[1][1] - xy[1])), a1, a2)) < SITE_TOL_ANG]
+            if below:
+                label += "_above_" + max(below, key=lambda at: at[1][2])[0]
+        print(f"  {element} at x = {x:.4f}, y = {y:.4f} of the {pa:.3f} x {pb:.3f} A period, "
+              f"{height:.3f} A above the top plane, site {label}")
+    return text
+
+
+def main_noninteractive(argv):
+    import argparse
+    p = argparse.ArgumentParser(description="place adatoms on a slab at chosen sites")
+    p.add_argument("--slab", required=True, help="clean-slab scf.in")
+    p.add_argument("--add", action="append", default=[], help='"element x y height", repeatable')
+    p.add_argument("--remove", action="append", default=[], help='"element x y", a top-plane atom, repeatable')
+    p.add_argument("--rattle", type=float, default=0.0, help="random shift of added atoms, up to this many A per axis")
+    p.add_argument("--seed", type=int, default=0, help="random seed for --rattle")
+    p.add_argument("--relax-top", type=int, default=0, help="relax the top F planes and the added atoms, fix the rest")
+    p.add_argument("--dipole", action="store_true", help="add the sawtooth dipole correction")
+    p.add_argument("--spin", action="store_true", help="spin-polarized, starting moment on the added atoms")
+    p.add_argument("--out", required=True, help="path of the scf.in to write")
+    args = p.parse_args(argv)
+    adds = [(w[0], float(w[1]), float(w[2]), float(w[3])) for w in (item.split() for item in args.add)]
+    removes = [(w[0], float(w[1]), float(w[2])) for w in (item.split() for item in args.remove)]
+    if not adds and not removes:
+        p.error("give at least one --add or --remove")
+    if args.spin and not adds:
+        p.error("--spin needs an --add (the starting moment goes on the added atoms)")
+    text = place(qi.read_input(args.slab), adds, args.dipole, args.spin, removes, args.rattle, args.seed, args.relax_top)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    with open(args.out, "w") as fh:
+        fh.write(text)
+    print(f"{args.out}: {len(adds)} atom(s) added, {len(removes)} removed{', dipole correction' if args.dipole else ''}"
+          f"{', spin-polarized' if args.spin else ''}")
+
+
 def main():
+    if len(sys.argv) > 1:
+        return main_noninteractive(sys.argv[1:])
     if not os.path.exists("scf.in"):
         sys.exit("make_deposition: no scf.in in this directory")
 
@@ -372,7 +518,7 @@ def main():
                 made += 1
                 print("  {:7.2f} {:>6} {:6.3f},{:6.3f} {:8.3f} {:>8}  {}".format(
                     height, "yes" if spin else "no", fx * pa, fy * pb,
-                    info["nearest"], site_label(xy, layer, a, b, c), path))
+                    info["nearest"], site_label(xy, layer, (a, 0.0), (0.0, b)), path))
                 if info["vacuum"] < VACUUM_WARN_ANG:
                     print("    warning: only {:.1f} A of vacuum above the adatom"
                           .format(info["vacuum"]))

@@ -9,6 +9,7 @@ loop builds a case tree. Inputs only: no running, no post-processing.
                            [--bottom Sc|N] [--supercell "n m"] [--vacuum 20] \
                            [--relax-free F] [--dipole auto|on|off] \
                            [--forc-thr 1.0d-5 --etot-thr 1.0d-6] [--kmesh "12 12"]
+                           [--magnetization "Ti=0.5 N=0.5"]
 
 Planes: bulk cells stacked along c, atoms grouped by z. The slab is N
 consecutive planes.
@@ -28,6 +29,10 @@ z -> -z (mirror or inversion, up to an in-plane shift).
 build_slab.py) set forc_conv_thr / etot_conv_thr in relax inputs only.
 --kmesh "k1 k2" (amendment 2026-10-07) sets the in-plane mesh directly (kz = 1),
 replacing the bulk-mesh / supercell default.
+--magnetization "El=m ..." (amendment 2026-12-17) gives a spin-polarized run: nspin = 2 and
+starting_magnetization for each species named (QE's range, -1 to 1); default: spin setting as the bulk.
+--electron-maxstep N (amendment 2026-12-17) sets electron_maxstep, the SCF iteration limit; default: as the bulk
+input (QE's 100 if unset there).
 
 Everything else (ecut, U, smearing, species) is copied from BULK_DIR/scf.in.
 pseudo_dir is the absolute path of --pseudos, so build on the machine that runs
@@ -114,6 +119,8 @@ def main(argv=None):
     p.add_argument("--forc-thr", default="1.0d-5", help="relax forc_conv_thr (default 1.0d-5)")
     p.add_argument("--etot-thr", default="1.0d-6", help="relax etot_conv_thr (default 1.0d-6)")
     p.add_argument("--kmesh", help='in-plane mesh "k1 k2" (z gets 1); default: bulk mesh / supercell')
+    p.add_argument("--magnetization", help='spin-polarized start, e.g. "Ti=0.5 N=0.5" (nspin = 2)')
+    p.add_argument("--electron-maxstep", help="SCF iteration limit (electron_maxstep); default as the bulk")
 
     args = p.parse_args(argv)
 
@@ -193,6 +200,8 @@ def main(argv=None):
         k_bulk = get_kmesh(template)
         k_new = [math.ceil(k_bulk[0] / n), math.ceil(k_bulk[1] / m), 1]
     text = qi.set_kpoints(text, k_new)
+    if args.electron_maxstep:
+        text = qi.set_key(text, "electrons", "electron_maxstep", args.electron_maxstep)
     if relax:
         text = qi.make_relax(text, calculation="relax")
         text = qi.set_key(text, "control", "forc_conv_thr", args.forc_thr)
@@ -201,6 +210,12 @@ def main(argv=None):
         text = qi.set_key(text, "control", "calculation", "'scf'")
     if dipole:
         text = md.add_dipole(text, rows[0][3], rows[-1][3])
+    if args.magnetization:
+        order = [label for label, _mass, _upf in md.get_species(template)]
+        text = qi.set_key(text, "system", "nspin", "2")
+        for item in args.magnetization.split():
+            element, value = item.split("=")
+            text = qi.set_key(text, "system", f"starting_magnetization({order.index(element) + 1})", value)
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
@@ -212,6 +227,8 @@ def main(argv=None):
     print(f"{args.out}: {N} planes ({len(rows)} atoms), supercell {n}x{m}, "
           f"{'relax' if relax else 'scf'}")
     print(f"  bulk from {source}; k-mesh {k_new[0]} {k_new[1]} 1")
+    if args.magnetization:
+        print(f"  spin-polarized, starting magnetization {args.magnetization}")
     print(f"  slab T = {T:.3f} A, cell c = {cs:.3f} A, vacuum {args.vacuum:g} A")
     print(f"  composition {' '.join(f'{s}{c}' for s, c in counts.items())} "
           f"({'stoichiometric' if stoich else 'non-stoichiometric'}), "
