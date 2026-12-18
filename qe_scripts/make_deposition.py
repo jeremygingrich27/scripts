@@ -41,7 +41,8 @@ Amendment 2026-12-17 (TiN_Growth D5, Stage 3 S5):
 The non-interactive mode takes any in-plane cell (a1, a2 in the xy plane at any angle, c along z), e.g. the
 hexagonal rocksalt (111) cell; the interactive mode still needs the orthorhombic (001) cell. A threefold hollow is
 labelled by the atom straight below it (hollow_above_Ti, hollow_above_N).
---relax-top F makes a relaxation of the top F planes plus the added atoms, every other slab atom fixed (0 0 0), with
+--relax-top F makes a relaxation of the top F planes plus the added atoms, every other slab atom fixed (0 0 0); with
+no --add or --remove it gives the matching clean-slab reference (amendment 2026-12-18). Settings:
 forc_conv_thr 1.0d-5 and etot_conv_thr 1.0d-6 (build_rocksalt_slab.py's defaults), nstep 150 and electron_maxstep
 300 (QE's 50 and 100 are tight for adatoms that start away from a minimum). The paper's models: F = 1 on
 (001), F = 2 (the top bilayer) on (111).
@@ -449,8 +450,8 @@ def main_noninteractive(argv):
     args = p.parse_args(argv)
     adds = [(w[0], float(w[1]), float(w[2]), float(w[3])) for w in (item.split() for item in args.add)]
     removes = [(w[0], float(w[1]), float(w[2])) for w in (item.split() for item in args.remove)]
-    if not adds and not removes:
-        p.error("give at least one --add or --remove")
+    if not adds and not removes and not args.relax_top:
+        p.error("give at least one --add, --remove or --relax-top")
     if args.spin and not adds:
         p.error("--spin needs an --add (the starting moment goes on the added atoms)")
     text = place(qi.read_input(args.slab), adds, args.dipole, args.spin, removes, args.rattle, args.seed, args.relax_top)
