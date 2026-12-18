@@ -23,6 +23,7 @@ source "${SCRIPT_DIR}/../lib/vasp_variants.sh"
 TEMPLATES="${SCRIPT_DIR}/../lib/run_templates"
 
 STRUCTURE=""; FUNCTIONAL=""; ORDER=""; BRANCH=""
+ENCUT=700; KSPACING=""
 VARIANT="sigma005_e8"; CALC="relax"
 ROOT="${MAKE_RUN_ROOT:-${WORK:-$PWD}/tCuO/runs}"
 POTCAR_SRC="${MAKE_RUN_POTCAR:-${WORK:-}/tCuO/relax/runs/AFII_PBE_Cu_pv/POTCAR}"
@@ -38,11 +39,15 @@ Required:
       --functional NAME  pbe | pbesol
       --order NAME       AFII | AF4 | nomag_noU
       --branch NAME      compressed | elongated   (written as axially_<name>)
+                         | cubic                  (written as cubic; validation runs)
 
 Options:
       --variant NAME     sigma005_e8 | sigma010_e7   (default: ${VARIANT})
       --calc NAME        relax | static              (default: ${CALC})
       --root DIR         tree root                   (default: ${ROOT})
+      --encut EV         plane-wave cutoff           (default: ${ENCUT})
+      --kspacing VALUE   write KSPACING (1/A) into INCAR and NO KPOINTS file
+                         (default: copy the 4x4x4 template, sized for the 64-atom cell)
       --potcar FILE      POTCAR to copy              (default: the Cu_pv one)
       --chgcar FILE      seed charge density; sets ICHARG=1
       --no-tetragonal    do NOT force the seed onto an exactly tetragonal cell
@@ -88,6 +93,8 @@ while [[ $# -gt 0 ]]; do
         --variant)    VARIANT="$2";    shift 2 ;;
         --calc)       CALC="$2";       shift 2 ;;
         --root)       ROOT="$2";       shift 2 ;;
+        --encut)      ENCUT="$2";      shift 2 ;;
+        --kspacing)   KSPACING="$2";   shift 2 ;;
         --potcar)     POTCAR_SRC="$2"; shift 2 ;;
         --chgcar)     CHGCAR_SRC="$2"; shift 2 ;;
         --no-tetragonal) TETRAGONAL=0;  shift   ;;
@@ -110,7 +117,11 @@ need_file "$STRUCTURE" "Structure"
 
 case "$FUNCTIONAL" in pbe) GGA=PE ;; pbesol) GGA=PS ;; *) die "--functional must be pbe or pbesol" ;; esac
 case "$ORDER" in AFII|AF4|nomag_noU) ;; *) die "--order must be AFII, AF4 or nomag_noU" ;; esac
-case "$BRANCH" in compressed|elongated) ;; *) die "--branch must be compressed or elongated" ;; esac
+case "$BRANCH" in
+    compressed|elongated) BRANCH_DIR="axially_${BRANCH}"; LABEL="t-CuO" ;;
+    cubic)                BRANCH_DIR="cubic";             LABEL="CuO"   ;;
+    *) die "--branch must be compressed, elongated or cubic" ;;
+esac
 case "$CALC"   in relax|static) ;; *) die "--calc must be relax or static" ;; esac
 variant_valid "$VARIANT" || die "--variant must be one of: ${VASP_VARIANTS}"
 SIGMA="$(variant_sigma "$VARIANT")"
@@ -123,14 +134,15 @@ IFS=$'\t' read -r IBRION IBRION_REASON < <(relax_ibrion "$ORDER" "$VARIANT")
 MAGNETIC=1; [[ "$ORDER" == nomag_noU ]] && MAGNETIC=0
 ICHARG=2; [[ -n "$CHGCAR_SRC" ]] && ICHARG=1
 
-DEST="${ROOT}/${FUNCTIONAL}/${ORDER}/axially_${BRANCH}/${CALC}_${VARIANT}"
+DEST="${ROOT}/${FUNCTIONAL}/${ORDER}/${BRANCH_DIR}/${CALC}_${VARIANT}"
 [[ -n "$NAME" ]] || NAME="${FUNCTIONAL}_${ORDER}_${BRANCH:0:4}_${CALC}_${VARIANT}"
 
 cat <<SUMMARY
 structure  : ${STRUCTURE}
 functional : ${FUNCTIONAL}  (GGA = ${GGA})
 order      : ${ORDER}  $( ((MAGNETIC)) && echo "(ISPIN 2, +U)" || echo "(ISPIN 1, no U)" )
-branch     : axially_${BRANCH}
+branch     : ${BRANCH_DIR}
+encut      : ${ENCUT}   k-points: $( [[ -n "$KSPACING" ]] && echo "KSPACING ${KSPACING}" || echo "template 4x4x4" )
 variant    : ${VARIANT}  (SIGMA ${SIGMA}, EDIFF ${EDIFF})
 calc       : ${CALC}  (IBRION ${IBRION} -- ${IBRION_REASON})
 ICHARG     : ${ICHARG}$( [[ -n "$CHGCAR_SRC" ]] && echo "  (seeded from ${CHGCAR_SRC})" )
@@ -154,67 +166,71 @@ if (( TETRAGONAL )); then
         || die "tetragonalize.py refused the seed (see message above) -- pass --snap 0 to keep the coordinates as they are"
     echo "$TETRA_REPORT"
 fi
-cp "$TEMPLATES/KPOINTS" "$DEST/KPOINTS"
+# KPOINTS overrides KSPACING in VASP, so write one or the other, never both.
+[[ -z "$KSPACING" ]] && cp "$TEMPLATES/KPOINTS" "$DEST/KPOINTS"
 need_file "$POTCAR_SRC" "POTCAR"
 cp "$POTCAR_SRC" "$DEST/POTCAR"
 [[ -n "$CHGCAR_SRC" ]] && { need_file "$CHGCAR_SRC" "CHGCAR"; cp "$CHGCAR_SRC" "$DEST/CHGCAR"; }
 
 # ---- INCAR ------------------------------------------------------------------
+# Empty unless --kspacing, so the default INCAR is unchanged line for line.
+KSPACING_LINES=""
+[[ -n "$KSPACING" ]] && KSPACING_LINES=$'\n'"KSPACING    = ${KSPACING}         # k-mesh: largest allowed spacing between k-points, 1/A (2*pi included); VASP builds the mesh"$'\n'"KGAMMA      = .TRUE.       # that mesh includes the Gamma point"
 {
 cat <<INC
-SYSTEM      = t-CuO ${FUNCTIONAL} Cu_pv ${ORDER} axially_${BRANCH}: ${CALC}, ${VARIANT}
-ISTART      = 0
-ICHARG      = ${ICHARG}
-PREC        = Accurate
-NSIM        = 4
-ENCUT       = 700
-NELM        = 200
-ISMEAR      = 0
-SIGMA       = ${SIGMA}
-EDIFF       = ${EDIFF}
-LASPH       = .TRUE.
-GGA         = ${GGA}
-GGA_COMPAT  = .FALSE.
-VOSKOWN     = 1
-ISYM        = 2
+SYSTEM      = ${LABEL} ${FUNCTIONAL} Cu_pv ${ORDER} ${BRANCH_DIR}: ${CALC}, ${VARIANT}   # run label only; no effect on the calculation
+ISTART      = 0            # start from new wavefunctions (do not read a WAVECAR)
+ICHARG      = ${ICHARG}            # 2 = start from summed free-atom densities; 1 = read CHGCAR
+PREC        = Accurate     # fine FFT grids, avoids aliasing errors in forces and stress
+NSIM        = 4            # bands optimized together per step (speed only)
+ENCUT       = ${ENCUT}          # plane-wave cutoff, eV${KSPACING_LINES}
+NELM        = 200          # most electronic (SCF) steps allowed per ionic step
+ISMEAR      = 0            # Gaussian smearing of occupations near the Fermi level
+SIGMA       = ${SIGMA}         # smearing width, eV
+EDIFF       = ${EDIFF}         # SCF converged when the energy changes by less than this, eV
+LASPH       = .TRUE.       # include non-spherical gradient-correction terms inside the PAW spheres (matters for 3d)
+GGA         = ${GGA}           # exchange-correlation functional: PE = PBE, PS = PBEsol
+GGA_COMPAT  = .FALSE.      # keeps the full lattice symmetry in the gradient correction (VASP default is .TRUE.)
+VOSKOWN     = 1            # Vosko-Wilk-Nusair interpolation of spin-polarized correlation; NOT SURE it does anything for PBE/PBEsol; carried over from the production INCAR
+ISYM        = 2            # use crystal symmetry; charge density symmetrized (PAW default)
 
-LWAVE       = .FALSE.
-LCHARG      = .TRUE.
+LWAVE       = .FALSE.      # do not write WAVECAR
+LCHARG      = .TRUE.       # write CHGCAR (charge density)
 
 # Parallelisation only; does not affect results. MUST be set: VASP does not
 # echo NCORE into vasprun.xml, so it is invisible to a tag-by-tag diff, and
 # leaving it at 1 gives 128-way band parallelism at ~3.3x the runtime.
-NCORE       = 16
+NCORE       = 16           # cores sharing one band (speed only)
 INC
 
 if (( MAGNETIC )); then
 cat <<INC
 
-ISPIN       = 2
-LMAXMIX     = 4
-LORBIT      = 11
+ISPIN       = 2            # spin-polarized
+LMAXMIX     = 4            # pass d (l = 2) parts of the density through the mixer; needed with +U
+LORBIT      = 11           # write site- and lm-projected moments and DOS
 
 # ${ORDER} ordering; one value per ion in POSCAR order (32 Cu, then 32 O).
-MAGMOM = $(<"$TEMPLATES/magmom_${ORDER}.txt")
+MAGMOM = $(<"$TEMPLATES/magmom_${ORDER}.txt")   # starting moment per ion, uB (sign sets the ordering)
 
-AMIX        = 0.2
-BMIX        = 0.0001
-AMIX_MAG    = 0.6
-BMIX_MAG    = 0.001
+AMIX        = 0.2          # charge-density mixing fraction
+BMIX        = 0.0001       # Kerker cutoff for charge mixing (this small = almost no Kerker damping)
+AMIX_MAG    = 0.6          # magnetization-density mixing fraction
+BMIX_MAG    = 0.001        # Kerker cutoff for magnetization mixing
 
-LDAU        = .TRUE.
-LDAUTYPE    = 2
-LDAUL       = 2 -1
-LDAUU       = 7.00 0
-LDAUJ       = 0 0
-LDAUPRINT   = 1
+LDAU        = .TRUE.       # switch on DFT+U
+LDAUTYPE    = 2            # Dudarev form: only U - J enters
+LDAUL       = 2 -1         # per species: U on Cu d (l = 2); none on O (-1)
+LDAUU       = 7.00 0       # U per species, eV: Cu 7, O 0
+LDAUJ       = 0 0          # J per species, eV
+LDAUPRINT   = 1            # write the +U occupation matrices to OUTCAR
 INC
 else
 cat <<INC
 
 # Non-magnetic, no-U. ICHARG=2 is deliberate: a spin-polarised +U CHGCAR is
 # the wrong seed here.
-ISPIN       = 1
+ISPIN       = 1            # not spin-polarized (non-magnetic)
 INC
 fi
 
@@ -222,17 +238,17 @@ if [[ "$CALC" == relax ]]; then
 cat <<INC
 
 # ${IBRION_REASON}
-IBRION      = ${IBRION}
-ISIF        = 3
-NSW         = 40
-POTIM       = 0.3
-EDIFFG      = -1E-3
+IBRION      = ${IBRION}            # ionic algorithm: 1 = quasi-Newton (RMM-DIIS), 2 = conjugate gradient; reason on the line above
+ISIF        = 3            # relax atom positions, cell shape and cell volume
+NSW         = 40           # most ionic steps per VASP run
+POTIM       = 0.3          # scale of each ionic step
+EDIFFG      = -1E-3        # relaxation done when every force is below 1e-3 eV/A (negative = force criterion)
 INC
 else
 cat <<INC
 
-IBRION      = -1
-NSW         = 0
+IBRION      = -1           # no ionic updates (static run)
+NSW         = 0            # zero ionic steps
 INC
 fi
 } > "$DEST/INCAR"
@@ -246,14 +262,14 @@ fi
 # Iterate VASP until POSCAR ~ CONTCAR. Relaxing at fixed ENCUT biases the
 # volume, so one pass is not enough. --no-kpoints holds the k-mesh fixed as the
 # cell moves, keeping energies comparable with the static runs.
-cd "$VASP_RUN_ROOT" || exit 1
-bash ~/scripts/structure/relax/repeat_relax.sh --no-kpoints
+cd "$VASP_RUN_ROOT" || exit 1                                 # VASP_RUN_ROOT is never set: this stays in the submit folder
+bash ~/scripts/structure/relax/repeat_relax.sh --no-kpoints   # rerun VASP from each CONTCAR until the cell stops changing; k-mesh not regenerated
 BODY
     else
         cat <<'BODY'
 
-cd "$VASP_RUN_ROOT" || exit 1
-ibrun "$VASP"
+cd "$VASP_RUN_ROOT" || exit 1   # VASP_RUN_ROOT is never set: this stays in the submit folder
+ibrun "$VASP"                   # run VASP on all MPI tasks
 BODY
     fi
 } > "$DEST/jobscript"
@@ -267,7 +283,9 @@ chmod +x "$DEST/jobscript"
     awk 'NR==3{printf "  a        : %.6f\n",$1} NR==4{printf "  b        : %.6f\n",$2} NR==5{printf "  c        : %.6f\n",$3}' "$STRUCTURE"
     echo "functional : ${FUNCTIONAL}  (GGA = ${GGA})"
     echo "order      : ${ORDER}"
-    echo "branch     : axially_${BRANCH}"
+    echo "branch     : ${BRANCH_DIR}"
+    echo "encut      : ${ENCUT}"
+    echo "k-points   : $( [[ -n "$KSPACING" ]] && echo "KSPACING ${KSPACING}" || echo "template KPOINTS 4x4x4" )"
     echo "variant    : ${VARIANT}  (SIGMA ${SIGMA}, EDIFF ${EDIFF})"
     echo "calc       : ${CALC}"
     echo "IBRION     : ${IBRION}  -- ${IBRION_REASON}"

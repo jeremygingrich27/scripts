@@ -43,19 +43,30 @@ module load ${VASP_MODULE}"
 
     cat <<HDR
 #!/bin/bash
+# job name shown in the queue
 #SBATCH -J ${name}
+# standard output file (%j = job id)
 #SBATCH -o ${name}_%j.out
+# standard error file
 #SBATCH -e ${name}_%j.err
+# number of nodes
 #SBATCH -N ${nodes}
+# number of MPI tasks (one LS6 node = 128 cores)
 #SBATCH -n ${cores}
+# queue (partition)
 #SBATCH -p ${queue}
+# wall-time limit
 #SBATCH -t ${time}
+# allocation the hours are charged to
 #SBATCH -A ${account}
 
+# load TACC's default module set
 module reset
 ${modules}
+# one OpenMP thread per MPI task
 export OMP_NUM_THREADS=1
 
+# VASP binary used by this job
 VASP=${VASP_BIN}
 HDR
 }

@@ -57,7 +57,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-has_vasp_inputs() { [[ -f "$1/POSCAR" && -f "$1/POTCAR" && -f "$1/KPOINTS" && -f "$1/INCAR" ]]; }
+# k-points come from a KPOINTS file or from KSPACING in the INCAR
+has_vasp_inputs() { [[ -f "$1/POSCAR" && -f "$1/POTCAR" && -f "$1/INCAR" ]] &&
+                    { [[ -f "$1/KPOINTS" ]] || grep -q '^ *KSPACING' "$1/INCAR"; }; }
 
 # ── Resolve the list of directories to chain ────────────────────────────────
 DIRS=()
