@@ -19,6 +19,6 @@ rsync -r -m \
     --include='SOFT_MODES' --include='directions.txt' --include='scan.dat' \
     --include='check_u_*/OSZICAR' \
     --exclude='*' \
-    "ls6:$remote" "$mirror/downhill/"
+    -e "ssh -o ProxyCommand=false" "ls6:$remote" "$mirror/downhill/"
 
-ssh ls6 'squeue -h -u $USER -o "%i %T"' > "$mirror/queue.txt"
+ssh -o ProxyCommand=false ls6 'squeue -h -u $USER -o "%i %T"' > "$mirror/queue.txt"

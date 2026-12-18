@@ -197,7 +197,7 @@ ISYM        = 2            # use crystal symmetry; charge density symmetrized (P
 LWAVE       = .FALSE.      # do not write WAVECAR
 LCHARG      = .TRUE.       # write CHGCAR (charge density)
 
-# Parallelisation only; does not affect results. MUST be set: VASP does not
+# Parallelization only; does not affect results. MUST be set: VASP does not
 # echo NCORE into vasprun.xml, so it is invisible to a tag-by-tag diff, and
 # leaving it at 1 gives 128-way band parallelism at ~3.3x the runtime.
 NCORE       = 16           # cores sharing one band (speed only)
@@ -228,7 +228,7 @@ INC
 else
 cat <<INC
 
-# Non-magnetic, no-U. ICHARG=2 is deliberate: a spin-polarised +U CHGCAR is
+# Non-magnetic, no-U. ICHARG=2 is deliberate: a spin-polarized +U CHGCAR is
 # the wrong seed here.
 ISPIN       = 1            # not spin-polarized (non-magnetic)
 INC

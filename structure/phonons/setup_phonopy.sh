@@ -7,7 +7,7 @@
 #
 # The force calculations differ from an ordinary static run in three ways, all
 # required for finite-difference phonons:
-#   ISYM   = 0        VASP must not symmetrise forces on the DISPLACED cell;
+#   ISYM   = 0        VASP must not symmetrize forces on the DISPLACED cell;
 #                     phonopy applies the symmetry of the UNDISPLACED one
 #   LREAL  = .FALSE.  real-space projection adds force noise
 #   ADDGRID= .TRUE.   denser aug grid, for cleaner forces
@@ -133,7 +133,7 @@ NSW         = 0            # zero ionic steps
 LWAVE       = .FALSE.      # do not write WAVECAR
 LCHARG      = .FALSE.      # do not write CHGCAR
 
-# Finite-difference force run. ISYM=0: VASP must not symmetrise forces on the
+# Finite-difference force run. ISYM=0: VASP must not symmetrize forces on the
 # displaced cell -- phonopy applies the symmetry of the undisplaced one.
 ISYM        = 0            # no symmetry: forces from the displaced cell are not symmetrized
 LREAL       = .FALSE.      # projectors in reciprocal space; avoids real-space force noise
@@ -221,7 +221,7 @@ for cf in band mesh; do
         fi
     } > "${cf}.conf"
 done
-echo "wrote band.conf and mesh.conf (MAGMOM included)"
+echo "wrote band.conf and mesh.conf$( (( MAGNETIC )) && echo ' (MAGMOM included)')"
 
 cat > NEXT.txt <<TXT
 After the forces are done, from this directory:
