@@ -43,6 +43,8 @@ hexagonal rocksalt (111) cell; the interactive mode still needs the orthorhombic
 labelled by the atom straight below it (hollow_above_Ti, hollow_above_N).
 --relax-top F makes a relaxation of the top F planes plus the added atoms, every other slab atom fixed (0 0 0); with
 no --add or --remove it gives the matching clean-slab reference (amendment 2026-12-18). Settings:
+--fix-xy (amendment 2026-12-18, Table IV drag paths) keeps the added atoms' x, y fixed (if_pos 0 0 1): with
+--relax-top they relax in height only while the surface relaxes freely, as the paper's diffusion paths.
 forc_conv_thr 1.0d-5 and etot_conv_thr 1.0d-6 (build_rocksalt_slab.py's defaults), nstep 150 and electron_maxstep
 300 (QE's 50 and 100 are tight for adatoms that start away from a minimum). The paper's models: F = 1 on
 (001), F = 2 (the top bilayer) on (111).
@@ -373,10 +375,11 @@ def ask(question, default=None, choices=None):
         return reply
 
 
-def place(text, adds, dipole, spin=False, removes=(), rattle=0.0, seed=0, relax_top=0):
+def place(text, adds, dipole, spin=False, removes=(), rattle=0.0, seed=0, relax_top=0, fix_xy=False):
     """Add atoms given as (element, x, y, height): x, y in fractions of the substrate period, height in A.
     Remove top-plane atoms given as (element, x, y); shift added atoms at random by up to rattle A per axis.
-    relax_top > 0: relax the top relax_top planes and the added atoms, fix the rest."""
+    relax_top > 0: relax the top relax_top planes and the added atoms, fix the rest.
+    fix_xy: the added atoms keep their x, y (if_pos 0 0 1) and relax only in height (a drag-method path point)."""
     a1, a2, c = slab_cell(qi.get_cell(text))
     a, b = math.hypot(*a1), math.hypot(*a2)
     unit, atoms = get_atoms(text)
@@ -406,7 +409,7 @@ def place(text, adds, dipole, spin=False, removes=(), rattle=0.0, seed=0, relax_
             fx, fy = to_frac((dx, dy), a1, a2)
             position = [position[0] + fx, position[1] + fy, position[2] + dz / c]
             print(f"  {element} rattled by ({dx:+.3f}, {dy:+.3f}, {dz:+.3f}) A")
-        new.append((label, position, ["1", "1", "1"] if relax_top else []))
+        new.append((label, position, (["0", "0", "1"] if fix_xy else ["1", "1", "1"]) if relax_top else []))
     text = set_atoms(text, new)
     text = qi.set_key(text, "system", "nat", str(len(new)))
     if spin:
@@ -420,8 +423,9 @@ def place(text, adds, dipole, spin=False, removes=(), rattle=0.0, seed=0, relax_
         text = qi.set_key(text, "control", "etot_conv_thr", "1.0d-6")
         text = qi.set_key(text, "control", "nstep", "150")
         text = qi.set_key(text, "electrons", "electron_maxstep", "300")
-        free = sum(1 for at in new if at[2] == ["1", "1", "1"])
-        print(f"  relax: top {relax_top} plane(s) and the added atoms free ({free} atoms), {len(new) - free} fixed")
+        free = sum(1 for at in new if at[2] != ["0", "0", "0"])
+        print(f"  relax: top {relax_top} plane(s) and the added atoms free ({free} atoms), {len(new) - free} fixed"
+              f"{'; added atoms fixed in x, y (height free)' if fix_xy else ''}")
     for element, x, y, height in adds:
         xy = (x * pa / a, y * pb / b)
         label = site_label(xy, layer, a1, a2)
@@ -444,6 +448,7 @@ def main_noninteractive(argv):
     p.add_argument("--rattle", type=float, default=0.0, help="random shift of added atoms, up to this many A per axis")
     p.add_argument("--seed", type=int, default=0, help="random seed for --rattle")
     p.add_argument("--relax-top", type=int, default=0, help="relax the top F planes and the added atoms, fix the rest")
+    p.add_argument("--fix-xy", action="store_true", help="with --relax-top: added atoms keep x, y, relax in height only")
     p.add_argument("--dipole", action="store_true", help="add the sawtooth dipole correction")
     p.add_argument("--spin", action="store_true", help="spin-polarized, starting moment on the added atoms")
     p.add_argument("--out", required=True, help="path of the scf.in to write")
@@ -452,9 +457,12 @@ def main_noninteractive(argv):
     removes = [(w[0], float(w[1]), float(w[2])) for w in (item.split() for item in args.remove)]
     if not adds and not removes and not args.relax_top:
         p.error("give at least one --add, --remove or --relax-top")
+    if args.fix_xy and not (adds and args.relax_top):
+        p.error("--fix-xy needs an --add and --relax-top")
     if args.spin and not adds:
         p.error("--spin needs an --add (the starting moment goes on the added atoms)")
-    text = place(qi.read_input(args.slab), adds, args.dipole, args.spin, removes, args.rattle, args.seed, args.relax_top)
+    text = place(qi.read_input(args.slab), adds, args.dipole, args.spin, removes, args.rattle, args.seed, args.relax_top,
+                 args.fix_xy)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
         fh.write(text)
