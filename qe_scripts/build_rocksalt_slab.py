@@ -33,6 +33,8 @@ replacing the bulk-mesh / supercell default.
 starting_magnetization for each species named (QE's range, -1 to 1); default: spin setting as the bulk.
 --electron-maxstep N (amendment 2026-12-17) sets electron_maxstep, the SCF iteration limit; default: as the bulk
 input (QE's 100 if unset there).
+--mixing-beta B and --mixing-mode MODE (amendment 2026-12-20) set the SCF density mixing (mixing_beta, mixing_mode:
+plain, TF or local-TF); default: as the bulk input (QE's 0.7 and plain if unset there).
 
 Everything else (ecut, U, smearing, species) is copied from BULK_DIR/scf.in.
 pseudo_dir is the absolute path of --pseudos, so build on the machine that runs
@@ -121,6 +123,8 @@ def main(argv=None):
     p.add_argument("--kmesh", help='in-plane mesh "k1 k2" (z gets 1); default: bulk mesh / supercell')
     p.add_argument("--magnetization", help='spin-polarized start, e.g. "Ti=0.5 N=0.5" (nspin = 2)')
     p.add_argument("--electron-maxstep", help="SCF iteration limit (electron_maxstep); default as the bulk")
+    p.add_argument("--mixing-beta", help="SCF mixing factor (mixing_beta); default as the bulk")
+    p.add_argument("--mixing-mode", choices=["plain", "TF", "local-TF"], help="SCF mixing mode; default as the bulk")
 
     args = p.parse_args(argv)
 
@@ -202,6 +206,10 @@ def main(argv=None):
     text = qi.set_kpoints(text, k_new)
     if args.electron_maxstep:
         text = qi.set_key(text, "electrons", "electron_maxstep", args.electron_maxstep)
+    if args.mixing_beta:
+        text = qi.set_key(text, "electrons", "mixing_beta", args.mixing_beta)
+    if args.mixing_mode:
+        text = qi.set_key(text, "electrons", "mixing_mode", f"'{args.mixing_mode}'")
     if relax:
         text = qi.make_relax(text, calculation="relax")
         text = qi.set_key(text, "control", "forc_conv_thr", args.forc_thr)
