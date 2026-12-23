@@ -33,6 +33,8 @@ replacing the bulk-mesh / supercell default.
 starting_magnetization for each species named (QE's range, -1 to 1); default: spin setting as the bulk.
 --electron-maxstep N (amendment 2026-12-17) sets electron_maxstep, the SCF iteration limit; default: as the bulk
 input (QE's 100 if unset there).
+--kmesh-shift (amendment 2026-12-20) shifts the in-plane mesh by half a step off Gamma ("1 1 0"), the Monkhorst-Pack
+grid of an even mesh (e.g. Gall et al. 2003's 2x2x1); default: Gamma-centered ("0 0 0").
 --mixing-beta B and --mixing-mode MODE (amendment 2026-12-20) set the SCF density mixing (mixing_beta, mixing_mode:
 plain, TF or local-TF); default: as the bulk input (QE's 0.7 and plain if unset there).
 
@@ -123,6 +125,7 @@ def main(argv=None):
     p.add_argument("--kmesh", help='in-plane mesh "k1 k2" (z gets 1); default: bulk mesh / supercell')
     p.add_argument("--magnetization", help='spin-polarized start, e.g. "Ti=0.5 N=0.5" (nspin = 2)')
     p.add_argument("--electron-maxstep", help="SCF iteration limit (electron_maxstep); default as the bulk")
+    p.add_argument("--kmesh-shift", action="store_true", help="shift the in-plane mesh off Gamma (1 1 0)")
     p.add_argument("--mixing-beta", help="SCF mixing factor (mixing_beta); default as the bulk")
     p.add_argument("--mixing-mode", choices=["plain", "TF", "local-TF"], help="SCF mixing mode; default as the bulk")
 
@@ -203,7 +206,7 @@ def main(argv=None):
     else:
         k_bulk = get_kmesh(template)
         k_new = [math.ceil(k_bulk[0] / n), math.ceil(k_bulk[1] / m), 1]
-    text = qi.set_kpoints(text, k_new)
+    text = qi.set_kpoints(text, k_new, (1, 1, 0) if args.kmesh_shift else (0, 0, 0))
     if args.electron_maxstep:
         text = qi.set_key(text, "electrons", "electron_maxstep", args.electron_maxstep)
     if args.mixing_beta:

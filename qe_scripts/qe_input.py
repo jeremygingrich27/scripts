@@ -261,15 +261,15 @@ def set_positions(text, atoms):
 # --------------------------------------------------------------------------
 #  K_POINTS card
 # --------------------------------------------------------------------------
-def set_kpoints(text, mesh):
-    """Replace the K_POINTS card with an automatic, unshifted `mesh`
-    (a 3-element list)."""
+def set_kpoints(text, mesh, shift=(0, 0, 0)):
+    """Replace the K_POINTS card with an automatic `mesh` (a 3-element list),
+    unshifted unless `shift` is given (1 = shifted by half a step, Monkhorst-Pack)."""
     lines = text.splitlines()
     out, i = [], 0
     while i < len(lines):
         if re.match(r"(?i)^\s*K_POINTS\b", lines[i]):
             out.append("K_POINTS automatic")
-            out.append(f"  {mesh[0]} {mesh[1]} {mesh[2]}  0 0 0")
+            out.append(f"  {mesh[0]} {mesh[1]} {mesh[2]}  {shift[0]} {shift[1]} {shift[2]}")
             i += 2  # drop the old card line and its data line
             continue
         out.append(lines[i])
